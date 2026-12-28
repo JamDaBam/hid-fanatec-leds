@@ -28,6 +28,24 @@ Start the script before or while playing, and stop it with `Ctrl+C`:
 
 The shift points are read from the physics files of the current car, so the script needs the folder of the game. Without it, or if the car is unknown, all gears use the value of `--shift-rpm`.
 
+### Start automatically with Lutris
+
+Lutris can start the script together with the game and stop it afterwards:
+
+1. Right-click the game, choose **Configure** and open the **System options** tab.
+2. Show the advanced options.
+3. Enter the command with absolute paths as **Pre-launch script**. The quotes are needed because the path contains spaces:
+
+   ```
+   /path/to/hid-fanatec-leds/rbr/rbr.py --game-dir "/path/to/Richard Burns Rally"
+   ```
+
+4. Leave **Wait for pre-launch script completion** off, otherwise the game never starts.
+
+Turn on the wheel before starting the game, because the script exits if it finds no LEDs.
+
+## Options
+
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `--game-dir` | | Folder of RBR, used to read the shift points |
