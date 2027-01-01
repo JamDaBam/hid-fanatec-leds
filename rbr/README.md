@@ -44,6 +44,12 @@ Lutris can start the script together with the game and stop it afterwards:
 
 Turn on the wheel before starting the game, because the script exits if it finds no LEDs.
 
+## Force feedback and USB load
+
+The driver sends one USB report per LED file, so a blinking bar of nine LEDs alone takes 72 reports per second. Together with strong vibrations this was more than a CSL DD accepts: the kernel logged `output queue full` and the force feedback could lag.
+
+On rims with a plain bar of nine LEDs the script therefore sets all LEDs with a single report through the hidraw device of the wheelbase, for which the driver also grants access to the `games` group. All other LEDs, and wheels where this fails, use the LED files.
+
 ## Options
 
 | Option | Default | Meaning |

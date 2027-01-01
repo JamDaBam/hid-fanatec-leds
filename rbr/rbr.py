@@ -30,16 +30,26 @@ OFFSET_RPM = 136  # float
 PHYSICS_DIRS = ["c_xsara", "h_accent", "mg_zr", "m_lancer",
                 "p_206", "s_i2003", "t_coroll", "s_i2000"]
 
+BAR_LEDS = 9  # LEDs of a plain rev bar, see Leds
+
 IDLE_SECONDS = 1.0
 BLINK_HZ = 4
 
 
 class Leds:
-    """The RPM LEDs of the wheel; only writes LEDs whose state changes."""
+    """The RPM LEDs of the wheel; only writes when something changes.
+
+    The driver sends one USB report per LED file, so switching a whole bar
+    takes nine. Together with force feedback that can be more than the
+    wheelbase accepts ("output queue full" in the kernel log). Rims with a
+    plain 9 LED bar therefore get the state of all LEDs in a single report,
+    sent through hidraw. All others use the LED files.
+    """
 
     def __init__(self):
         self.paths = []
         self.state = []
+        self.hidraw = None
 
     def find(self):
         groups = {}
@@ -51,24 +61,71 @@ class Leds:
         rim = max(groups, default=None)
         self.paths = [p for _, p in sorted(groups[rim])] if groups else []
         self.state = [None] * len(self.paths)
+        self.close()
+        if rim and len(self.paths) == BAR_LEDS and not any(
+                os.path.exists(os.path.join(p, "multi_index"))
+                for p in self.paths):
+            self.open_hidraw()
         return bool(self.paths)
+
+    def open_hidraw(self):
+        """Open the hidraw device of the wheelbase the LEDs belong to."""
+        interface = re.match(r"(.*?)/0003:0EB7:", os.path.realpath(self.paths[0]))
+        if not interface:
+            return
+        for path in sorted(glob.glob(
+                os.path.join(interface[1], "0003:0EB7:*", "hidraw", "hidraw*"))):
+            try:
+                self.hidraw = os.open(
+                    os.path.join("/dev", os.path.basename(path)), os.O_WRONLY)
+                return
+            except OSError:
+                continue
+
+    def close(self):
+        if self.hidraw is not None:
+            os.close(self.hidraw)
+            self.hidraw = None
 
     def show(self, fraction):
         """Light up the given fraction (0 to 1) of the LEDs."""
         if not self.paths and not self.find():
             return
         lit = math.ceil(min(max(fraction, 0), 1) * len(self.paths))
+        state = [i < lit for i in range(len(self.paths))]
+        if state == self.state:
+            return
+        if self.hidraw is not None:
+            try:
+                os.write(self.hidraw, bar_report(state))
+                self.state = state
+                return
+            except OSError as e:
+                print("Cannot set all LEDs at once, using the LED files:", e)
+                self.close()
+                self.state = [None] * len(self.paths)
         try:
             for i, path in enumerate(self.paths):
-                if self.state[i] != (i < lit):
+                if self.state[i] != state[i]:
                     with open(os.path.join(path, "brightness"), "w") as f:
-                        f.write("1" if i < lit else "0")
-                    self.state[i] = i < lit
+                        f.write("1" if state[i] else "0")
+                    self.state[i] = state[i]
         except PermissionError:
             raise
         except OSError as e:  # wheel unplugged or rim changed
             print("Lost the LEDs, searching again:", e)
             self.paths = []
+
+
+def bar_report(state):
+    """The report for a plain LED bar, as the driver builds it.
+
+    The first LED is the highest bit.
+    """
+    bits = 0
+    for on in state:
+        bits = bits << 1 | on
+    return bytes([0x01, 0xf8, 0x09, 0x08, bits >> 8, bits & 0xff, 0x00, 0x00])
 
 
 class Car:
